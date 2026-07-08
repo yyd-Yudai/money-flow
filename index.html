@@ -210,11 +210,16 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
           <option value="none">個人負担(自分100%)</option>
           <option value="ratio">割合で按分</option>
           <option value="fixedPartner">相手の負担額を固定</option>
+          <option value="deductThenRatio">定額を差し引いてから按分</option>
         </select>
         <div class="split-row" id="splitValueRow" style="display:none;">
           <div>
             <label id="splitValueLabel" style="margin-top:8px;">相手(妻)の負担割合(%)</label>
             <input type="number" id="f-splitValue" inputmode="numeric" placeholder="50">
+          </div>
+          <div id="splitValue2Wrap" style="display:none;">
+            <label id="splitValue2Label" style="margin-top:8px;">残りの按分割合(%)</label>
+            <input type="number" id="f-splitValue2" inputmode="numeric" placeholder="50">
           </div>
         </div>
         <div class="split-info" id="splitPreview"></div>
@@ -278,9 +283,12 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
         <option value="none">個人負担(自分100%)</option>
         <option value="ratio">割合で按分</option>
         <option value="fixedPartner">相手の負担額を固定</option>
+        <option value="deductThenRatio">定額を差し引いてから按分</option>
       </select>
-      <label for="c-splitValue">デフォルト値(割合% または 固定円)</label>
+      <label for="c-splitValue">デフォルト値1(割合% / 固定円 / 差引額円)</label>
       <input type="number" id="c-splitValue" placeholder="0">
+      <label for="c-splitValue2">デフォルト値2(定額差引+按分の場合のみ・残りの相手負担割合%)</label>
+      <input type="number" id="c-splitValue2" placeholder="0">
       <button class="primary" id="btnSaveCategory">カテゴリを追加/更新</button>
     </div>
   </section>
@@ -412,36 +420,52 @@ function applyCategoryDefaults(){
   if(cat){
     document.getElementById('f-splitType').value = cat.splitType;
     document.getElementById('f-splitValue').value = cat.splitValue;
+    document.getElementById('f-splitValue2').value = cat.splitValue2 || 0;
   }
   updateSplitUI();
 }
 
 document.getElementById('f-splitType').addEventListener('change', updateSplitUI);
 document.getElementById('f-splitValue').addEventListener('input', updateSplitUI);
+document.getElementById('f-splitValue2').addEventListener('input', updateSplitUI);
 document.getElementById('f-amount').addEventListener('input', updateSplitUI);
 
 function updateSplitUI(){
   const type = document.getElementById('f-splitType').value;
   const row = document.getElementById('splitValueRow');
   const label = document.getElementById('splitValueLabel');
+  const val2Wrap = document.getElementById('splitValue2Wrap');
+  const val2Label = document.getElementById('splitValue2Label');
   const preview = document.getElementById('splitPreview');
   const amount = Number(document.getElementById('f-amount').value) || 0;
   const val = Number(document.getElementById('f-splitValue').value) || 0;
+  const val2 = Number(document.getElementById('f-splitValue2').value) || 0;
 
   if(type === 'none'){
     row.style.display = 'none';
+    val2Wrap.style.display = 'none';
     preview.textContent = '全額 自分の負担になります。';
     return;
   }
   row.style.display = 'block';
   if(type === 'ratio'){
+    val2Wrap.style.display = 'none';
     label.textContent = '相手(妻)の負担割合(%)';
     const partner = Math.round(amount * val / 100);
     preview.textContent = `自分: ${yen(amount-partner)} / 妻: ${yen(partner)}`;
-  } else {
+  } else if(type === 'fixedPartner'){
+    val2Wrap.style.display = 'none';
     label.textContent = '相手(妻)の負担額(円)';
     const partner = Math.min(val, amount);
     preview.textContent = `自分: ${yen(amount-partner)} / 妻: ${yen(partner)}`;
+  } else if(type === 'deductThenRatio'){
+    val2Wrap.style.display = 'block';
+    label.textContent = '先に差し引く金額(円)例: 住宅手当';
+    val2Label.textContent = '残りを相手(妻)が負担する割合(%)';
+    const deduct = Math.min(val, amount);
+    const remainder = amount - deduct;
+    const partner = Math.round(remainder * val2 / 100);
+    preview.textContent = `差引後 ${yen(remainder)} を按分 → 自分: ${yen(amount-partner)} / 妻: ${yen(partner)}`;
   }
 }
 
@@ -457,6 +481,7 @@ document.getElementById('btnAdd').addEventListener('click', async ()=>{
     payer: document.getElementById('f-payer').value,
     splitType: state.currentType === '収入' ? 'none' : document.getElementById('f-splitType').value,
     splitValue: state.currentType === '収入' ? 0 : (document.getElementById('f-splitValue').value || 0),
+    splitValue2: state.currentType === '収入' ? 0 : (document.getElementById('f-splitValue2').value || 0),
     paymentMethod: document.getElementById('f-paymentMethod').value,
     memo: document.getElementById('f-memo').value
   };
@@ -538,7 +563,7 @@ function renderCategorySettings(){
     <div class="cat-row">
       <span class="cname">${c.name}</span>
       <span class="cat-tag">${c.type}</span>
-      <span class="cat-tag">${c.splitType==='none'?'個人':c.splitType==='ratio'?'割合'+c.splitValue+'%':'固定'+c.splitValue+'円'}</span>
+      <span class="cat-tag">${c.splitType==='none'?'個人':c.splitType==='ratio'?'割合'+c.splitValue+'%':c.splitType==='fixedPartner'?'固定'+c.splitValue+'円':c.splitValue+'円差引後'+c.splitValue2+'%'}</span>
       <button class="ghost" data-edit="${c.name}">編集</button>
       <button class="ghost" data-del="${c.name}">削除</button>
     </div>
@@ -551,6 +576,7 @@ function renderCategorySettings(){
       document.getElementById('c-type').value = c.type;
       document.getElementById('c-splitType').value = c.splitType;
       document.getElementById('c-splitValue').value = c.splitValue;
+      document.getElementById('c-splitValue2').value = c.splitValue2 || 0;
       window.scrollTo({top: document.body.scrollHeight, behavior:'smooth'});
     });
   });
@@ -573,12 +599,14 @@ document.getElementById('btnSaveCategory').addEventListener('click', async ()=>{
     name: name,
     type: document.getElementById('c-type').value,
     splitType: document.getElementById('c-splitType').value,
-    splitValue: Number(document.getElementById('c-splitValue').value) || 0
+    splitValue: Number(document.getElementById('c-splitValue').value) || 0,
+    splitValue2: Number(document.getElementById('c-splitValue2').value) || 0
   };
   await callApi('saveCategory', payload);
   toast('保存しました');
   nameInput.value = ''; nameInput.dataset.original = '';
   document.getElementById('c-splitValue').value = '';
+  document.getElementById('c-splitValue2').value = '';
   loadAll();
 });
 
