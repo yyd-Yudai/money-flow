@@ -155,6 +155,69 @@ nav.tabbar button{
 nav.tabbar button .icon{ font-size:18px; }
 nav.tabbar button.active{ color:var(--gold); font-weight:700; }
 
+/* ============ PC(タブレット横〜デスクトップ)向けレイアウト ============
+   スマホ: 下タブバー・1カラム・幅いっぱい
+   PC: 左サイドバー・本文は中央寄せの2カラムグリッドで広く使う */
+@media (min-width: 880px){
+  body{ padding-bottom:0; padding-left:220px; }
+
+  header.topbar{
+    padding:20px 32px;
+  }
+  header.topbar h1{ font-size:22px; }
+
+  main{ max-width:920px; margin:0 auto; padding:28px 32px 40px; }
+
+  /* 入力・精算・設定は読みやすい単一カラムのまま最大幅を絞り、
+     一覧・取込は横幅を活かして2カラムにする */
+  #view-list, #view-import{
+    display:grid;
+    grid-template-columns: 1.1fr 1.4fr;
+    gap:20px;
+    align-items:start;
+  }
+  #view-list .summary-grid{ grid-column: 1; }
+  #view-list .card:has(#txList){ grid-column: 2; grid-row: 1 / span 2; }
+
+  #view-input, #view-settle, #view-settings{ max-width:600px; }
+
+  .card{ padding:22px 24px; }
+
+  nav.tabbar{
+    top:0; bottom:0; left:0; right:auto;
+    width:220px; height:100vh;
+    flex-direction:column;
+    justify-content:flex-start;
+    align-items:stretch;
+    gap:4px;
+    padding:28px 14px;
+    border-top:none;
+    border-right:1px solid var(--line);
+  }
+  nav.tabbar::before{
+    content:'収支管理';
+    font-family:'Shippori Mincho',serif;
+    font-size:15px;
+    color:var(--ink);
+    padding:0 10px 18px;
+    letter-spacing:.08em;
+  }
+  nav.tabbar button{
+    flex-direction:row;
+    justify-content:flex-start;
+    gap:12px;
+    padding:11px 12px;
+    border-radius:8px;
+    font-size:13px;
+  }
+  nav.tabbar button:hover{ background:var(--paper); }
+  nav.tabbar button.active{ background:var(--paper); }
+  nav.tabbar button .icon{ font-size:16px; width:18px; text-align:center; }
+
+  button.primary:hover, button.ghost:hover{ opacity:.85; cursor:pointer; }
+  .tx-item:hover{ background:var(--paper); }
+}
+
 .view{ display:none; }
 .view.active{ display:block; }
 
@@ -292,6 +355,47 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
       <input type="number" id="c-splitValue2" placeholder="0">
       <button class="primary" id="btnSaveCategory">カテゴリを追加/更新</button>
     </div>
+
+    <div class="card">
+      <h2>定期支出(家賃・光熱費など)</h2>
+      <div id="recurringList"></div>
+      <label for="r-name" style="margin-top:16px;">名前</label>
+      <input type="text" id="r-name" placeholder="例: 家賃">
+      <label for="r-category">カテゴリ</label>
+      <select id="r-category"></select>
+      <label for="r-amount">金額(円・毎月の基本額)</label>
+      <input type="number" id="r-amount" placeholder="0">
+      <label for="r-payer">支払者</label>
+      <select id="r-payer"><option value="自分">自分</option><option value="妻">妻</option></select>
+      <label for="r-splitType">按分方式</label>
+      <select id="r-splitType">
+        <option value="none">個人負担(自分100%)</option>
+        <option value="ratio">割合で按分</option>
+        <option value="fixedPartner">相手の負担額を固定</option>
+        <option value="deductThenRatio">定額を差し引いてから按分</option>
+      </select>
+      <div class="split-row">
+        <div>
+          <label>按分値1</label>
+          <input type="number" id="r-splitValue" placeholder="0">
+        </div>
+        <div>
+          <label>按分値2(定額差引+按分の場合のみ)</label>
+          <input type="number" id="r-splitValue2" placeholder="0">
+        </div>
+      </div>
+      <label for="r-paymentMethod">支払方法</label>
+      <input type="text" id="r-paymentMethod" placeholder="口座引落 など">
+      <label for="r-day">毎月計上する日(1〜28)</label>
+      <input type="number" id="r-day" min="1" max="28" value="1">
+      <label style="display:flex; align-items:center; gap:6px;">
+        <input type="checkbox" id="r-active" checked style="width:auto;">
+        <span style="font-size:12px; color:var(--ink-soft);">有効(この項目を毎月自動計上する)</span>
+      </label>
+      <button class="primary" id="btnSaveRecurring">保存</button>
+      <button class="ghost" id="btnEnsureRecurring" style="width:100%; margin-top:8px; padding:11px;">表示中の月について今すぐ計上する</button>
+      <div class="setup-note">有効な定期支出は、アプリを開いた月について自動的に一覧へ計上されます。金額が変わった月はその取引を編集・削除して個別に調整できます。</div>
+    </div>
   </section>
 
   <!-- 取込 -->
@@ -368,6 +472,7 @@ const state = {
   settlement: null,
   cards: [],
   staged: [],
+  recurring: [],
   parsedCsv: null, // { headerRow, dataRows }
   yearMonth: new Date().toISOString().slice(0,7),
   currentType: '支出'
@@ -412,6 +517,7 @@ async function loadAll(){
     state.settlement = data.settlement;
     state.cards = data.cards || [];
     state.staged = data.staged || [];
+    state.recurring = data.recurring || [];
     renderCategorySelect();
     renderCategorySettings();
     renderTxList();
@@ -419,6 +525,8 @@ async function loadAll(){
     renderCardSelect();
     renderCardList();
     renderStagedList();
+    renderRecurringCategorySelect();
+    renderRecurringList();
   }catch(e){
     console.error(e);
     toast('読み込みに失敗しました');
@@ -572,6 +680,7 @@ function renderTxList(){
         </div>
         <div style="display:flex;align-items:center;">
           <span class="tx-amount ${t.type==='収入'?'income':'expense'}">${t.type==='収入'?'+':'-'}${yen(t.amount)}</span>
+          <button class="del" data-edit-id="${t.id}" title="金額を編集">✎</button>
           <button class="del" data-id="${t.id}">×</button>
         </div>
       </li>
@@ -582,11 +691,24 @@ function renderTxList(){
   document.getElementById('sumIncome').textContent = yen(income);
   document.getElementById('sumExpense').textContent = yen(expense);
 
-  list.querySelectorAll('button.del').forEach(btn=>{
+  list.querySelectorAll('button.del[data-id]').forEach(btn=>{
     btn.addEventListener('click', async ()=>{
       if(!confirm('この取引を削除しますか？')) return;
       await callApi('deleteTransaction', { id: btn.dataset.id });
       toast('削除しました');
+      loadAll();
+    });
+  });
+  list.querySelectorAll('button.del[data-edit-id]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const t = state.transactions.find(x=>x.id===btn.dataset.editId);
+      if(!t) return;
+      const input = prompt(`「${t.category}」の金額を編集(円)`, t.amount);
+      if(input === null) return;
+      const newAmount = Number(input);
+      if(!newAmount || newAmount <= 0){ toast('正しい金額を入力してください'); return; }
+      await callApi('updateTransaction', { ...t, amount: newAmount });
+      toast('更新しました');
       loadAll();
     });
   });
@@ -871,6 +993,92 @@ function renderStagedList(){
     });
   });
 }
+
+// ---------- 定期支出 ----------
+function renderRecurringCategorySelect(){
+  const sel = document.getElementById('r-category');
+  const list = state.categories.filter(c=>c.type==='支出');
+  sel.innerHTML = list.map(c=>`<option value="${c.name}">${c.name}</option>`).join('');
+}
+
+function recurringSplitLabel(r){
+  if(r.splitType==='none') return '個人';
+  if(r.splitType==='ratio') return '割合' + r.splitValue + '%';
+  if(r.splitType==='fixedPartner') return '固定' + r.splitValue + '円';
+  return r.splitValue + '円差引後' + r.splitValue2 + '%';
+}
+
+function renderRecurringList(){
+  const el = document.getElementById('recurringList');
+  if(state.recurring.length === 0){ el.innerHTML = '<div class="empty">まだ登録されていません</div>'; return; }
+  el.innerHTML = state.recurring.map(r=>`
+    <div class="cat-row">
+      <span class="cname">${r.name}(毎月${r.day}日・${yen(r.amount)})</span>
+      <span class="cat-tag">${recurringSplitLabel(r)}</span>
+      <span class="cat-tag">${(r.active===false||r.active==='FALSE')?'無効':'有効'}</span>
+      <button class="ghost" data-editrec="${r.id}">編集</button>
+      <button class="ghost" data-delrec="${r.id}">削除</button>
+    </div>
+  `).join('');
+  el.querySelectorAll('[data-editrec]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const r = state.recurring.find(x=>x.id===btn.dataset.editrec);
+      document.getElementById('r-name').value = r.name;
+      document.getElementById('r-name').dataset.id = r.id;
+      document.getElementById('r-category').value = r.category;
+      document.getElementById('r-amount').value = r.amount;
+      document.getElementById('r-payer').value = r.payer;
+      document.getElementById('r-splitType').value = r.splitType;
+      document.getElementById('r-splitValue').value = r.splitValue;
+      document.getElementById('r-splitValue2').value = r.splitValue2;
+      document.getElementById('r-paymentMethod').value = r.paymentMethod;
+      document.getElementById('r-day').value = r.day;
+      document.getElementById('r-active').checked = !(r.active===false||r.active==='FALSE');
+      window.scrollTo({top: document.body.scrollHeight, behavior:'smooth'});
+    });
+  });
+  el.querySelectorAll('[data-delrec]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      if(!confirm('この定期支出を削除しますか？(既に計上済みの取引は残ります)')) return;
+      await callApi('deleteRecurring', { id: btn.dataset.delrec });
+      toast('削除しました');
+      loadAll();
+    });
+  });
+}
+
+document.getElementById('btnSaveRecurring').addEventListener('click', async ()=>{
+  const nameInput = document.getElementById('r-name');
+  const name = nameInput.value.trim();
+  const amount = Number(document.getElementById('r-amount').value);
+  if(!name || !amount){ toast('名前と金額を入力してください'); return; }
+  const payload = {
+    id: nameInput.dataset.id || null,
+    name: name,
+    category: document.getElementById('r-category').value,
+    amount: amount,
+    payer: document.getElementById('r-payer').value,
+    splitType: document.getElementById('r-splitType').value,
+    splitValue: Number(document.getElementById('r-splitValue').value) || 0,
+    splitValue2: Number(document.getElementById('r-splitValue2').value) || 0,
+    paymentMethod: document.getElementById('r-paymentMethod').value,
+    day: Number(document.getElementById('r-day').value) || 1,
+    active: document.getElementById('r-active').checked
+  };
+  await callApi('saveRecurring', payload);
+  toast('保存しました');
+  nameInput.value = ''; nameInput.dataset.id = '';
+  document.getElementById('r-amount').value = '';
+  document.getElementById('r-splitValue').value = '';
+  document.getElementById('r-splitValue2').value = '';
+  loadAll();
+});
+
+document.getElementById('btnEnsureRecurring').addEventListener('click', async ()=>{
+  const res = await callApi('ensureRecurringForMonth', { yearMonth: state.yearMonth });
+  toast(`${res.result.generated}件を計上しました`);
+  loadAll();
+});
 
 // ---------- 起動 ----------
 updateSplitUI();
