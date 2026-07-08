@@ -170,7 +170,7 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
 
   /* 入力・精算・設定は読みやすい単一カラムのまま最大幅を絞り、
      一覧・取込は横幅を活かして2カラムにする */
-  #view-list, #view-import{
+  #view-list.active, #view-import.active{
     display:grid;
     grid-template-columns: 1.1fr 1.4fr;
     gap:20px;
@@ -179,7 +179,7 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
   #view-list .summary-grid{ grid-column: 1; }
   #view-list .card:has(#txList){ grid-column: 2; grid-row: 1 / span 2; }
 
-  #view-input, #view-settle, #view-settings{ max-width:600px; }
+  #view-input.active, #view-settle.active, #view-settings.active{ display:block; max-width:600px; }
 
   .card{ padding:22px 24px; }
 
