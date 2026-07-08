@@ -3,14 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>つけあい帳</title>
+<title>収支管理</title>
 <link rel="manifest" href="manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="つけあい帳">
+<meta name="apple-mobile-web-app-title" content="収支管理">
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="icon" href="icon.svg">
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
 <style>
 :root{
   --ink:#1B2A4A;
@@ -170,7 +171,7 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
 <body>
 
 <header class="topbar">
-  <h1>つけあい帳</h1>
+  <h1>収支管理</h1>
   <div class="ym-switch" id="ymSwitch">
     <button id="ymPrev">‹</button>
     <span id="ymLabel">----年--月</span>
@@ -293,11 +294,66 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
     </div>
   </section>
 
+  <!-- 取込 -->
+  <section class="view" id="view-import">
+    <div class="card">
+      <h2>クレカ明細を取り込む</h2>
+      <label for="i-cardSelect">カード</label>
+      <select id="i-cardSelect"></select>
+
+      <label for="i-cardNameNew">新しいカード名(新規登録する場合のみ入力)</label>
+      <input type="text" id="i-cardNameNew" placeholder="例: 楽天カード">
+
+      <label for="i-encoding">CSVの文字コード</label>
+      <select id="i-encoding">
+        <option value="shift-jis">Shift_JIS(多くのカード会社の標準)</option>
+        <option value="utf-8">UTF-8</option>
+      </select>
+
+      <label for="i-file">CSVファイル</label>
+      <input type="file" id="i-file" accept=".csv">
+
+      <div id="i-preview" style="margin-top:12px;"></div>
+
+      <div id="i-mapping" style="display:none; margin-top:8px;">
+        <div class="split-row">
+          <div>
+            <label>日付の列</label>
+            <select id="i-dateCol"></select>
+          </div>
+          <div>
+            <label>金額の列</label>
+            <select id="i-amountCol"></select>
+          </div>
+        </div>
+        <label>摘要(お店・内容)の列</label>
+        <select id="i-descCol"></select>
+        <label style="display:flex; align-items:center; gap:6px; margin-top:10px;">
+          <input type="checkbox" id="i-hasHeader" checked style="width:auto;">
+          <span style="font-size:12px; color:var(--ink-soft);">1行目はヘッダー行(データではない)</span>
+        </label>
+        <button class="primary" id="btnImportCsv">この内容で取り込む</button>
+      </div>
+      <div class="setup-note">取り込んだ内容はすぐには家計簿に反映されず、下の「未確定の取込」で内容を確認してから登録されます。同じ日付・金額・摘要の組み合わせは自動的にスキップされます。</div>
+    </div>
+
+    <div class="card">
+      <h2>未確定の取込(<span id="stagedCount">0</span>件)</h2>
+      <div id="stagedList"><div class="empty">なし</div></div>
+    </div>
+
+    <div class="card">
+      <h2>登録済みカード</h2>
+      <div id="cardList"><div class="empty">まだ登録されていません</div></div>
+    </div>
+  </section>
+
 </main>
 
 <nav class="tabbar">
   <button data-view="view-input" class="active"><span class="icon">✎</span>入力</button>
   <button data-view="view-list"><span class="icon">▤</span>一覧</button>
+  <button data-view="view-import"><span class="icon">⇩</span>取込</button>
   <button data-view="view-settle"><span class="icon">⇄</span>精算</button>
   <button data-view="view-settings"><span class="icon">⚙</span>設定</button>
 </nav>
@@ -310,6 +366,9 @@ const state = {
   categories: [],
   transactions: [],
   settlement: null,
+  cards: [],
+  staged: [],
+  parsedCsv: null, // { headerRow, dataRows }
   yearMonth: new Date().toISOString().slice(0,7),
   currentType: '支出'
 };
@@ -351,10 +410,15 @@ async function loadAll(){
     state.categories = data.categories;
     state.transactions = data.transactions;
     state.settlement = data.settlement;
+    state.cards = data.cards || [];
+    state.staged = data.staged || [];
     renderCategorySelect();
     renderCategorySettings();
     renderTxList();
     renderSettlement();
+    renderCardSelect();
+    renderCardList();
+    renderStagedList();
   }catch(e){
     console.error(e);
     toast('読み込みに失敗しました');
@@ -618,6 +682,195 @@ document.getElementById('btnSaveConfig').addEventListener('click', ()=>{
   toast('保存しました');
   loadAll();
 });
+
+// ---------- クレカ取込: カード選択 ----------
+function renderCardSelect(){
+  const sel = document.getElementById('i-cardSelect');
+  const options = ['<option value="">-- 新規カードとして登録 --</option>']
+    .concat(state.cards.map(c=>`<option value="${c.name}">${c.name}</option>`));
+  sel.innerHTML = options.join('');
+  sel.onchange = ()=>{
+    document.getElementById('i-cardNameNew').style.display = sel.value ? 'none' : 'block';
+    document.getElementById('i-cardNameNew').previousElementSibling.style.display = sel.value ? 'none' : 'block';
+  };
+}
+
+function renderCardList(){
+  const el = document.getElementById('cardList');
+  if(state.cards.length === 0){ el.innerHTML = '<div class="empty">まだ登録されていません</div>'; return; }
+  el.innerHTML = state.cards.map(c=>`
+    <div class="cat-row">
+      <span class="cname">${c.name}</span>
+      <span class="cat-tag">列:${c.dateCol}/${c.amountCol}/${c.descCol}</span>
+      <button class="ghost" data-delcard="${c.name}">削除</button>
+    </div>
+  `).join('');
+  el.querySelectorAll('[data-delcard]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      if(!confirm(`カード「${btn.dataset.delcard}」の設定を削除しますか？(取込済みデータは残ります)`)) return;
+      await callApi('deleteCardConfig', { name: btn.dataset.delcard });
+      toast('削除しました');
+      loadAll();
+    });
+  });
+}
+
+// ---------- クレカ取込: CSV読み込み・プレビュー ----------
+document.getElementById('i-file').addEventListener('change', async (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const encoding = document.getElementById('i-encoding').value;
+  const buffer = await file.arrayBuffer();
+  let text;
+  try{
+    text = new TextDecoder(encoding === 'shift-jis' ? 'shift-jis' : 'utf-8').decode(buffer);
+  }catch(err){
+    text = new TextDecoder('utf-8').decode(buffer);
+  }
+  const parsed = Papa.parse(text, { skipEmptyLines: true });
+  state.parsedCsv = parsed.data; // 配列の配列
+  renderCsvPreview();
+});
+
+function renderCsvPreview(){
+  const rows = state.parsedCsv;
+  if(!rows || rows.length === 0) return;
+  const preview = document.getElementById('i-preview');
+  const sample = rows.slice(0, 4);
+  preview.innerHTML = '<div style="overflow-x:auto;"><table style="border-collapse:collapse; font-size:11px; width:100%;">' +
+    sample.map(r => '<tr>' + r.map(c => `<td style="border:1px solid var(--line); padding:4px 6px; white-space:nowrap;">${c}</td>`).join('') + '</tr>').join('') +
+    '</table></div>';
+
+  const colCount = rows[0].length;
+  const options = Array.from({length: colCount}, (_,i)=>`<option value="${i}">列${i}: ${(rows[0][i]||'').toString().slice(0,12)}</option>`).join('');
+  ['i-dateCol','i-amountCol','i-descCol'].forEach(id=>{
+    document.getElementById(id).innerHTML = options;
+  });
+
+  // 既存カードが選択されていればマッピングを復元
+  const cardName = document.getElementById('i-cardSelect').value;
+  const card = state.cards.find(c=>c.name===cardName);
+  if(card){
+    document.getElementById('i-dateCol').value = card.dateCol;
+    document.getElementById('i-amountCol').value = card.amountCol;
+    document.getElementById('i-descCol').value = card.descCol;
+  }
+
+  document.getElementById('i-mapping').style.display = 'block';
+}
+
+document.getElementById('i-cardSelect').addEventListener('change', ()=>{ if(state.parsedCsv) renderCsvPreview(); });
+
+// ---------- クレカ取込: 取り込み実行 ----------
+document.getElementById('btnImportCsv').addEventListener('click', async ()=>{
+  if(!state.parsedCsv){ toast('CSVを選択してください'); return; }
+  const dateCol = Number(document.getElementById('i-dateCol').value);
+  const amountCol = Number(document.getElementById('i-amountCol').value);
+  const descCol = Number(document.getElementById('i-descCol').value);
+  const hasHeader = document.getElementById('i-hasHeader').checked;
+
+  let cardName = document.getElementById('i-cardSelect').value;
+  const newName = document.getElementById('i-cardNameNew').value.trim();
+  if(!cardName && newName) cardName = newName;
+  if(!cardName){ toast('カード名を入力または選択してください'); return; }
+
+  const rows = hasHeader ? state.parsedCsv.slice(1) : state.parsedCsv;
+  const parsedRows = rows
+    .filter(r => r[amountCol] !== undefined && String(r[amountCol]).trim() !== '')
+    .map(r => ({
+      date: normalizeDateStr(String(r[dateCol] || '').trim()),
+      amount: Math.abs(Number(String(r[amountCol]).replace(/[¥,\s]/g,'')) || 0),
+      description: String(r[descCol] || '').trim()
+    }))
+    .filter(r => r.amount > 0);
+
+  if(parsedRows.length === 0){ toast('取り込めるデータがありませんでした'); return; }
+
+  try{
+    await callApi('saveCardConfig', { name: cardName, dateCol, amountCol, descCol, encoding: document.getElementById('i-encoding').value });
+    const res = await callApi('importCsvRows', { cardName, rows: parsedRows });
+    toast(`${res.result.added}件を取込・${res.result.skipped}件は重複でスキップ`);
+    document.getElementById('i-file').value = '';
+    document.getElementById('i-cardNameNew').value = '';
+    document.getElementById('i-mapping').style.display = 'none';
+    document.getElementById('i-preview').innerHTML = '';
+    state.parsedCsv = null;
+    loadAll();
+  }catch(e){ toast('取込に失敗しました'); }
+});
+
+// yyyy/mm/dd, yyyy-mm-dd, yyyy年mm月dd日 などをyyyy-mm-ddへ正規化(できなければ元の文字列のまま返す)
+function normalizeDateStr(s){
+  let m = s.match(/(\d{4})[\/\-年](\d{1,2})[\/\-月](\d{1,2})/);
+  if(m) return m[1] + '-' + m[2].padStart(2,'0') + '-' + m[3].padStart(2,'0');
+  return s;
+}
+
+// ---------- 未確定の取込一覧 ----------
+function renderStagedList(){
+  document.getElementById('stagedCount').textContent = state.staged.length;
+  const el = document.getElementById('stagedList');
+  if(state.staged.length === 0){ el.innerHTML = '<div class="empty">なし</div>'; return; }
+
+  const expenseCats = state.categories.filter(c=>c.type==='支出');
+
+  el.innerHTML = state.staged.map(s => `
+    <div class="card" style="background:var(--paper); margin-bottom:10px; padding:12px;">
+      <div class="tx-meta" style="margin-bottom:8px;">${s.date} ・ ${s.cardName} ・ ${s.description} ・ <strong>${yen(s.amount)}</strong></div>
+      <div class="split-row">
+        <div>
+          <label style="margin-top:0;">カテゴリ</label>
+          <select data-role="cat" data-id="${s.id}">
+            ${expenseCats.map(c=>`<option value="${c.name}">${c.name}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label style="margin-top:0;">支払者</label>
+          <select data-role="payer" data-id="${s.id}">
+            <option value="自分">自分</option>
+            <option value="妻">妻</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button class="ghost" data-confirm="${s.id}" style="flex:1;">この内容で登録</button>
+        <button class="ghost" data-discard="${s.id}">破棄</button>
+      </div>
+    </div>
+  `).join('');
+
+  el.querySelectorAll('[data-confirm]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const id = btn.dataset.confirm;
+      const staged = state.staged.find(s=>s.id===id);
+      const catSel = el.querySelector(`select[data-role="cat"][data-id="${id}"]`);
+      const payerSel = el.querySelector(`select[data-role="payer"][data-id="${id}"]`);
+      const cat = state.categories.find(c=>c.name===catSel.value);
+      await callApi('confirmStaged', {
+        id: id,
+        date: staged.date,
+        amount: staged.amount,
+        description: staged.description,
+        category: catSel.value,
+        payer: payerSel.value,
+        splitType: cat ? cat.splitType : 'none',
+        splitValue: cat ? cat.splitValue : 0,
+        splitValue2: cat ? cat.splitValue2 : 0,
+        paymentMethod: staged.cardName
+      });
+      toast('登録しました');
+      loadAll();
+    });
+  });
+  el.querySelectorAll('[data-discard]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      if(!confirm('この取込データを破棄しますか？')) return;
+      await callApi('deleteStaged', { id: btn.dataset.discard });
+      toast('破棄しました');
+      loadAll();
+    });
+  });
+}
 
 // ---------- 起動 ----------
 updateSplitUI();
