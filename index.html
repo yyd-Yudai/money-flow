@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>つけあい帳</title>
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="つけあい帳">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#1B2A4A;
+  --ink-soft:#3C4C6E;
+  --gold:#A6791F;
+  --gold-soft:#D8B76A;
+  --paper:#F5F1E8;
+  --paper-card:#FFFFFF;
+  --line:#DCD4C0;
+  --expense:#A63D40;
+  --income:#3C6E47;
+  --shadow: 0 2px 10px rgba(27,42,74,0.08);
+}
+*{box-sizing:border-box;}
+body{
+  margin:0;
+  font-family:'Noto Sans JP',sans-serif;
+  background:var(--paper);
+  color:var(--ink);
+  padding-bottom:76px;
+  -webkit-font-smoothing:antialiased;
+}
+header.topbar{
+  position:sticky; top:0; z-index:10;
+  background:var(--ink);
+  color:var(--paper);
+  padding:16px 20px;
+  display:flex; align-items:center; justify-content:space-between;
+  box-shadow:var(--shadow);
+}
+header.topbar h1{
+  font-family:'Shippori Mincho',serif;
+  font-size:20px; font-weight:700; margin:0;
+  letter-spacing:.05em;
+}
+header.topbar .ym-switch{
+  display:flex; align-items:center; gap:10px;
+  font-family:'Shippori Mincho',serif;
+  font-size:15px;
+}
+header.topbar .ym-switch button{
+  background:none; border:1px solid rgba(245,241,232,0.4); color:var(--paper);
+  border-radius:50%; width:28px; height:28px; font-size:14px; cursor:pointer;
+}
+main{ max-width:640px; margin:0 auto; padding:18px 16px 8px; }
+
+.card{
+  background:var(--paper-card);
+  border:1px solid var(--line);
+  border-radius:10px;
+  padding:18px;
+  margin-bottom:16px;
+  box-shadow:var(--shadow);
+}
+.card h2{
+  font-family:'Shippori Mincho',serif;
+  font-size:16px; margin:0 0 14px; color:var(--ink);
+  display:flex; align-items:center; gap:8px;
+}
+.card h2::before{
+  content:''; display:inline-block; width:6px; height:6px; background:var(--gold); border-radius:50%;
+}
+
+.summary-grid{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.summary-box{ text-align:center; padding:14px 8px; border-radius:8px; background:var(--paper); }
+.summary-box .label{ font-size:12px; color:var(--ink-soft); margin-bottom:4px; }
+.summary-box .value{ font-family:'Shippori Mincho',serif; font-size:22px; font-weight:700; font-variant-numeric:tabular-nums; }
+.summary-box.income .value{ color:var(--income); }
+.summary-box.expense .value{ color:var(--expense); }
+
+.settlement-banner{
+  display:flex; align-items:center; justify-content:space-between;
+  background:linear-gradient(135deg, var(--ink), #2A3D66);
+  color:var(--paper); border-radius:10px; padding:18px 20px; margin-bottom:16px;
+  box-shadow:var(--shadow);
+}
+.settlement-banner .label{ font-size:12px; opacity:.8; margin-bottom:4px; }
+.settlement-banner .amount{ font-family:'Shippori Mincho',serif; font-size:26px; font-weight:700; color:var(--gold-soft); font-variant-numeric:tabular-nums;}
+.settlement-banner .dir{ font-size:13px; }
+
+label{ display:block; font-size:12px; color:var(--ink-soft); margin:12px 0 5px; }
+label:first-child{ margin-top:0; }
+input, select, textarea{
+  width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:7px;
+  font-size:15px; font-family:inherit; background:var(--paper); color:var(--ink);
+}
+.type-toggle{ display:flex; gap:8px; }
+.type-toggle button{
+  flex:1; padding:11px; border:1px solid var(--line); border-radius:7px; background:var(--paper);
+  font-size:14px; font-family:inherit; cursor:pointer; color:var(--ink-soft);
+}
+.type-toggle button.active[data-type="支出"]{ background:var(--expense); color:#fff; border-color:var(--expense); }
+.type-toggle button.active[data-type="収入"]{ background:var(--income); color:#fff; border-color:var(--income); }
+
+.split-info{
+  margin-top:10px; padding:10px 12px; background:var(--paper); border-radius:7px;
+  font-size:12px; color:var(--ink-soft); line-height:1.6;
+}
+.split-row{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+
+button.primary{
+  width:100%; margin-top:16px; padding:13px; background:var(--ink); color:var(--paper);
+  border:none; border-radius:7px; font-size:15px; font-family:'Shippori Mincho',serif; font-weight:700;
+  letter-spacing:.05em; cursor:pointer;
+}
+button.primary:active{ opacity:.85; }
+button.ghost{
+  background:none; border:1px solid var(--line); color:var(--ink-soft);
+  padding:8px 12px; border-radius:6px; font-size:12px; cursor:pointer;
+}
+
+.tx-list{ list-style:none; margin:0; padding:0; }
+.tx-item{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:12px 0; border-bottom:1px solid var(--line);
+}
+.tx-item:last-child{ border-bottom:none; }
+.tx-main{ display:flex; flex-direction:column; gap:2px; }
+.tx-cat{ font-size:14px; font-weight:500; }
+.tx-meta{ font-size:11px; color:var(--ink-soft); }
+.tx-amount{ font-family:'Shippori Mincho',serif; font-size:16px; font-variant-numeric:tabular-nums; }
+.tx-amount.income{ color:var(--income); }
+.tx-amount.expense{ color:var(--expense); }
+.tx-item button.del{ background:none; border:none; color:var(--line); font-size:16px; cursor:pointer; margin-left:8px; }
+
+.empty{ text-align:center; color:var(--ink-soft); font-size:13px; padding:24px 0; }
+
+.cat-row{ display:flex; align-items:center; gap:8px; padding:9px 0; border-bottom:1px solid var(--line); font-size:13px; }
+.cat-row .cname{ flex:1; }
+.cat-tag{ font-size:10px; padding:2px 6px; border-radius:4px; background:var(--paper); color:var(--ink-soft); }
+
+nav.tabbar{
+  position:fixed; bottom:0; left:0; right:0; z-index:10;
+  background:var(--paper-card); border-top:1px solid var(--line);
+  display:flex; padding:6px 0 max(6px, env(safe-area-inset-bottom));
+}
+nav.tabbar button{
+  flex:1; background:none; border:none; padding:8px 0; font-size:11px; color:var(--ink-soft);
+  display:flex; flex-direction:column; align-items:center; gap:3px; cursor:pointer; font-family:inherit;
+}
+nav.tabbar button .icon{ font-size:18px; }
+nav.tabbar button.active{ color:var(--gold); font-weight:700; }
+
+.view{ display:none; }
+.view.active{ display:block; }
+
+.toast{
+  position:fixed; bottom:90px; left:50%; transform:translateX(-50%);
+  background:var(--ink); color:var(--paper); padding:10px 18px; border-radius:20px;
+  font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:20;
+}
+.toast.show{ opacity:1; }
+
+.setup-note{ font-size:12px; color:var(--ink-soft); line-height:1.7; margin-top:6px; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <h1>つけあい帳</h1>
+  <div class="ym-switch" id="ymSwitch">
+    <button id="ymPrev">‹</button>
+    <span id="ymLabel">----年--月</span>
+    <button id="ymNext">›</button>
+  </div>
+</header>
+
+<main>
+
+  <!-- 入力 -->
+  <section class="view active" id="view-input">
+    <div class="card">
+      <h2>取引を追加</h2>
+      <div class="type-toggle" id="typeToggle">
+        <button type="button" data-type="支出" class="active">支出</button>
+        <button type="button" data-type="収入">収入</button>
+      </div>
+
+      <label for="f-date">日付</label>
+      <input type="date" id="f-date">
+
+      <label for="f-category">カテゴリ</label>
+      <select id="f-category"></select>
+
+      <label for="f-amount">金額(円)</label>
+      <input type="number" id="f-amount" inputmode="numeric" placeholder="0">
+
+      <label for="f-payer">支払者</label>
+      <select id="f-payer">
+        <option value="自分">自分</option>
+        <option value="妻">妻</option>
+      </select>
+
+      <div id="splitSection">
+        <label for="f-splitType">按分方式</label>
+        <select id="f-splitType">
+          <option value="none">個人負担(自分100%)</option>
+          <option value="ratio">割合で按分</option>
+          <option value="fixedPartner">相手の負担額を固定</option>
+        </select>
+        <div class="split-row" id="splitValueRow" style="display:none;">
+          <div>
+            <label id="splitValueLabel" style="margin-top:8px;">相手(妻)の負担割合(%)</label>
+            <input type="number" id="f-splitValue" inputmode="numeric" placeholder="50">
+          </div>
+        </div>
+        <div class="split-info" id="splitPreview"></div>
+      </div>
+
+      <label for="f-paymentMethod">支払方法</label>
+      <input type="text" id="f-paymentMethod" placeholder="現金 / ○○カード / 口座引落 など">
+
+      <label for="f-memo">メモ</label>
+      <input type="text" id="f-memo" placeholder="任意">
+
+      <button class="primary" id="btnAdd">登録する</button>
+    </div>
+  </section>
+
+  <!-- 一覧 -->
+  <section class="view" id="view-list">
+    <div class="summary-grid" style="margin-bottom:16px;">
+      <div class="summary-box income"><div class="label">収入</div><div class="value" id="sumIncome">¥0</div></div>
+      <div class="summary-box expense"><div class="label">支出</div><div class="value" id="sumExpense">¥0</div></div>
+    </div>
+    <div class="card">
+      <h2>取引一覧</h2>
+      <ul class="tx-list" id="txList"><li class="empty">読み込み中...</li></ul>
+    </div>
+  </section>
+
+  <!-- 精算 -->
+  <section class="view" id="view-settle">
+    <div class="settlement-banner">
+      <div>
+        <div class="label" id="settleDir">この月の精算</div>
+        <div class="amount" id="settleAmount">¥0</div>
+      </div>
+      <div class="dir">今月分</div>
+    </div>
+    <div class="card">
+      <h2>精算対象の内訳</h2>
+      <ul class="tx-list" id="settleList"><li class="empty">読み込み中...</li></ul>
+    </div>
+  </section>
+
+  <!-- 設定 -->
+  <section class="view" id="view-settings">
+    <div class="card">
+      <h2>接続設定</h2>
+      <label for="s-gasUrl">GAS Web App URL (.../exec)</label>
+      <input type="text" id="s-gasUrl" placeholder="https://script.google.com/macros/s/.../exec">
+      <button class="primary" id="btnSaveConfig">保存</button>
+      <div class="setup-note">この設定はこの端末のブラウザにのみ保存され、コードには含まれません。</div>
+    </div>
+    <div class="card">
+      <h2>カテゴリ管理</h2>
+      <div id="catList"></div>
+      <label for="c-name" style="margin-top:16px;">カテゴリ名</label>
+      <input type="text" id="c-name" placeholder="例: 交際費">
+      <label for="c-type">種別</label>
+      <select id="c-type"><option value="支出">支出</option><option value="収入">収入</option></select>
+      <label for="c-splitType">デフォルト按分方式</label>
+      <select id="c-splitType">
+        <option value="none">個人負担(自分100%)</option>
+        <option value="ratio">割合で按分</option>
+        <option value="fixedPartner">相手の負担額を固定</option>
+      </select>
+      <label for="c-splitValue">デフォルト値(割合% または 固定円)</label>
+      <input type="number" id="c-splitValue" placeholder="0">
+      <button class="primary" id="btnSaveCategory">カテゴリを追加/更新</button>
+    </div>
+  </section>
+
+</main>
+
+<nav class="tabbar">
+  <button data-view="view-input" class="active"><span class="icon">✎</span>入力</button>
+  <button data-view="view-list"><span class="icon">▤</span>一覧</button>
+  <button data-view="view-settle"><span class="icon">⇄</span>精算</button>
+  <button data-view="view-settings"><span class="icon">⚙</span>設定</button>
+</nav>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const state = {
+  gasUrl: localStorage.getItem('tsukeai_gasUrl') || '',
+  categories: [],
+  transactions: [],
+  settlement: null,
+  yearMonth: new Date().toISOString().slice(0,7),
+  currentType: '支出'
+};
+
+// ---------- ユーティリティ ----------
+function yen(n){ return '¥' + Math.round(Number(n)||0).toLocaleString('ja-JP'); }
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 1800);
+}
+function ymLabel(ym){
+  const [y,m] = ym.split('-');
+  return y + '年' + Number(m) + '月';
+}
+
+// ---------- API ----------
+async function callApi(action, payload){
+  if(!state.gasUrl){ toast('設定画面でGAS URLを登録してください'); throw new Error('no gasUrl'); }
+  const res = await fetch(state.gasUrl, {
+    method:'POST',
+    headers: {'Content-Type':'text/plain;charset=utf-8'},
+    body: JSON.stringify({ action, payload })
+  });
+  const data = await res.json();
+  if(!data.ok) throw new Error(data.error || 'API error');
+  return data;
+}
+
+// ---------- 初期化 ----------
+document.getElementById('f-date').valueAsDate = new Date();
+document.getElementById('s-gasUrl').value = state.gasUrl;
+updateYmLabel();
+
+async function loadAll(){
+  if(!state.gasUrl) return;
+  try{
+    const data = await callApi('getAll', { yearMonth: state.yearMonth });
+    state.categories = data.categories;
+    state.transactions = data.transactions;
+    state.settlement = data.settlement;
+    renderCategorySelect();
+    renderCategorySettings();
+    renderTxList();
+    renderSettlement();
+  }catch(e){
+    console.error(e);
+    toast('読み込みに失敗しました');
+  }
+}
+
+function updateYmLabel(){
+  document.getElementById('ymLabel').textContent = ymLabel(state.yearMonth);
+}
+
+// ---------- タブ切替 ----------
+document.querySelectorAll('nav.tabbar button').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    document.querySelectorAll('nav.tabbar button').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.view).classList.add('active');
+  });
+});
+
+// ---------- 月切替 ----------
+document.getElementById('ymPrev').addEventListener('click', ()=>{ shiftMonth(-1); });
+document.getElementById('ymNext').addEventListener('click', ()=>{ shiftMonth(1); });
+function shiftMonth(delta){
+  const [y,m] = state.yearMonth.split('-').map(Number);
+  const d = new Date(y, m-1+delta, 1);
+  state.yearMonth = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
+  updateYmLabel();
+  loadAll();
+}
+
+// ---------- 種別トグル ----------
+document.getElementById('typeToggle').addEventListener('click', (e)=>{
+  const btn = e.target.closest('button');
+  if(!btn) return;
+  state.currentType = btn.dataset.type;
+  document.querySelectorAll('#typeToggle button').forEach(b=>b.classList.toggle('active', b===btn));
+  renderCategorySelect();
+});
+
+// ---------- カテゴリ選択 ----------
+function renderCategorySelect(){
+  const sel = document.getElementById('f-category');
+  const list = state.categories.filter(c=>c.type===state.currentType);
+  sel.innerHTML = list.map(c=>`<option value="${c.name}">${c.name}</option>`).join('');
+  applyCategoryDefaults();
+}
+document.getElementById('f-category').addEventListener('change', applyCategoryDefaults);
+
+function currentCategoryObj(){
+  const name = document.getElementById('f-category').value;
+  return state.categories.find(c=>c.name===name);
+}
+
+function applyCategoryDefaults(){
+  const cat = currentCategoryObj();
+  const splitSection = document.getElementById('splitSection');
+  if(state.currentType === '収入'){
+    splitSection.style.display = 'none';
+    return;
+  }
+  splitSection.style.display = 'block';
+  if(cat){
+    document.getElementById('f-splitType').value = cat.splitType;
+    document.getElementById('f-splitValue').value = cat.splitValue;
+  }
+  updateSplitUI();
+}
+
+document.getElementById('f-splitType').addEventListener('change', updateSplitUI);
+document.getElementById('f-splitValue').addEventListener('input', updateSplitUI);
+document.getElementById('f-amount').addEventListener('input', updateSplitUI);
+
+function updateSplitUI(){
+  const type = document.getElementById('f-splitType').value;
+  const row = document.getElementById('splitValueRow');
+  const label = document.getElementById('splitValueLabel');
+  const preview = document.getElementById('splitPreview');
+  const amount = Number(document.getElementById('f-amount').value) || 0;
+  const val = Number(document.getElementById('f-splitValue').value) || 0;
+
+  if(type === 'none'){
+    row.style.display = 'none';
+    preview.textContent = '全額 自分の負担になります。';
+    return;
+  }
+  row.style.display = 'block';
+  if(type === 'ratio'){
+    label.textContent = '相手(妻)の負担割合(%)';
+    const partner = Math.round(amount * val / 100);
+    preview.textContent = `自分: ${yen(amount-partner)} / 妻: ${yen(partner)}`;
+  } else {
+    label.textContent = '相手(妻)の負担額(円)';
+    const partner = Math.min(val, amount);
+    preview.textContent = `自分: ${yen(amount-partner)} / 妻: ${yen(partner)}`;
+  }
+}
+
+// ---------- 取引登録 ----------
+document.getElementById('btnAdd').addEventListener('click', async ()=>{
+  const amount = Number(document.getElementById('f-amount').value);
+  if(!amount){ toast('金額を入力してください'); return; }
+  const payload = {
+    date: document.getElementById('f-date').value,
+    type: state.currentType,
+    category: document.getElementById('f-category').value,
+    amount: amount,
+    payer: document.getElementById('f-payer').value,
+    splitType: state.currentType === '収入' ? 'none' : document.getElementById('f-splitType').value,
+    splitValue: state.currentType === '収入' ? 0 : (document.getElementById('f-splitValue').value || 0),
+    paymentMethod: document.getElementById('f-paymentMethod').value,
+    memo: document.getElementById('f-memo').value
+  };
+  try{
+    await callApi('addTransaction', payload);
+    toast('登録しました');
+    document.getElementById('f-amount').value = '';
+    document.getElementById('f-memo').value = '';
+    if(payload.date.slice(0,7) === state.yearMonth) loadAll();
+  }catch(e){ toast('登録に失敗しました'); }
+});
+
+// ---------- 一覧 ----------
+function renderTxList(){
+  const list = document.getElementById('txList');
+  if(state.transactions.length === 0){
+    list.innerHTML = '<li class="empty">この月の取引はまだありません</li>';
+  } else {
+    list.innerHTML = state.transactions.map(t=>`
+      <li class="tx-item">
+        <div class="tx-main">
+          <span class="tx-cat">${t.category}</span>
+          <span class="tx-meta">${t.date} ・ ${t.payer} ・ ${t.paymentMethod||''}${t.memo?' ・ '+t.memo:''}</span>
+        </div>
+        <div style="display:flex;align-items:center;">
+          <span class="tx-amount ${t.type==='収入'?'income':'expense'}">${t.type==='収入'?'+':'-'}${yen(t.amount)}</span>
+          <button class="del" data-id="${t.id}">×</button>
+        </div>
+      </li>
+    `).join('');
+  }
+  let income=0, expense=0;
+  state.transactions.forEach(t=>{ if(t.type==='収入') income+=Number(t.amount); else expense+=Number(t.amount); });
+  document.getElementById('sumIncome').textContent = yen(income);
+  document.getElementById('sumExpense').textContent = yen(expense);
+
+  list.querySelectorAll('button.del').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      if(!confirm('この取引を削除しますか？')) return;
+      await callApi('deleteTransaction', { id: btn.dataset.id });
+      toast('削除しました');
+      loadAll();
+    });
+  });
+}
+
+// ---------- 精算 ----------
+function renderSettlement(){
+  const s = state.settlement;
+  const dirEl = document.getElementById('settleDir');
+  const amtEl = document.getElementById('settleAmount');
+  const listEl = document.getElementById('settleList');
+  if(!s || s.amount === 0){
+    dirEl.textContent = 'この月の精算';
+    amtEl.textContent = '精算なし';
+  } else {
+    dirEl.textContent = s.direction;
+    amtEl.textContent = yen(s.amount);
+  }
+  if(!s || s.details.length === 0){
+    listEl.innerHTML = '<li class="empty">精算対象の取引はありません</li>';
+    return;
+  }
+  listEl.innerHTML = s.details.map(d=>`
+    <li class="tx-item">
+      <div class="tx-main">
+        <span class="tx-cat">${d.category}</span>
+        <span class="tx-meta">${d.date} ・ 合計${yen(d.amount)}</span>
+      </div>
+      <span class="tx-amount">${d.direction} ${yen(d.value)}</span>
+    </li>
+  `).join('');
+}
+
+// ---------- カテゴリ設定 ----------
+function renderCategorySettings(){
+  const el = document.getElementById('catList');
+  el.innerHTML = state.categories.map(c=>`
+    <div class="cat-row">
+      <span class="cname">${c.name}</span>
+      <span class="cat-tag">${c.type}</span>
+      <span class="cat-tag">${c.splitType==='none'?'個人':c.splitType==='ratio'?'割合'+c.splitValue+'%':'固定'+c.splitValue+'円'}</span>
+      <button class="ghost" data-edit="${c.name}">編集</button>
+      <button class="ghost" data-del="${c.name}">削除</button>
+    </div>
+  `).join('');
+  el.querySelectorAll('[data-edit]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const c = state.categories.find(x=>x.name===btn.dataset.edit);
+      document.getElementById('c-name').value = c.name;
+      document.getElementById('c-name').dataset.original = c.name;
+      document.getElementById('c-type').value = c.type;
+      document.getElementById('c-splitType').value = c.splitType;
+      document.getElementById('c-splitValue').value = c.splitValue;
+      window.scrollTo({top: document.body.scrollHeight, behavior:'smooth'});
+    });
+  });
+  el.querySelectorAll('[data-del]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      if(!confirm(`「${btn.dataset.del}」を削除しますか？`)) return;
+      await callApi('deleteCategory', { name: btn.dataset.del });
+      toast('削除しました');
+      loadAll();
+    });
+  });
+}
+
+document.getElementById('btnSaveCategory').addEventListener('click', async ()=>{
+  const nameInput = document.getElementById('c-name');
+  const name = nameInput.value.trim();
+  if(!name){ toast('カテゴリ名を入力してください'); return; }
+  const payload = {
+    originalName: nameInput.dataset.original || null,
+    name: name,
+    type: document.getElementById('c-type').value,
+    splitType: document.getElementById('c-splitType').value,
+    splitValue: Number(document.getElementById('c-splitValue').value) || 0
+  };
+  await callApi('saveCategory', payload);
+  toast('保存しました');
+  nameInput.value = ''; nameInput.dataset.original = '';
+  document.getElementById('c-splitValue').value = '';
+  loadAll();
+});
+
+// ---------- 接続設定 ----------
+document.getElementById('btnSaveConfig').addEventListener('click', ()=>{
+  const url = document.getElementById('s-gasUrl').value.trim();
+  state.gasUrl = url;
+  localStorage.setItem('tsukeai_gasUrl', url);
+  toast('保存しました');
+  loadAll();
+});
+
+// ---------- 起動 ----------
+updateSplitUI();
+loadAll();
+
+// Service Worker登録
+if('serviceWorker' in navigator){
+  window.addEventListener('load', ()=>{
+    navigator.serviceWorker.register('sw.js');
+  });
+}
+</script>
+</body>
+</html>

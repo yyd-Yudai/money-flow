@@ -1,0 +1,12 @@
+{
+  "name": "つけあい帳 - ふたりの収支管理",
+  "short_name": "つけあい帳",
+  "description": "個人の収支と夫婦の精算をまとめて管理するPWA",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F5F1E8",
+  "theme_color": "#1B2A4A",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
