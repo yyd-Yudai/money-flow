@@ -170,7 +170,7 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
 
   /* 入力・精算・設定は読みやすい単一カラムのまま最大幅を絞り、
      一覧・取込は横幅を活かして2カラムにする */
-  #view-list.active, #view-import.active{
+  #view-list.active, #view-import.active, #view-dashboard.active{
     display:grid;
     grid-template-columns: 1.1fr 1.4fr;
     gap:20px;
@@ -229,6 +229,37 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
 .toast.show{ opacity:1; }
 
 .setup-note{ font-size:12px; color:var(--ink-soft); line-height:1.7; margin-top:6px; }
+
+/* ダッシュボード */
+.stat-row{ display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:4px; }
+.bar-row{ display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+.bar-row .bar-label{ width:88px; font-size:12px; flex-shrink:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bar-track{ flex:1; background:var(--paper); border-radius:4px; height:9px; overflow:hidden; }
+.bar-fill{ height:100%; background:var(--gold); border-radius:4px; }
+.bar-amount{ width:78px; text-align:right; font-size:12px; font-variant-numeric:tabular-nums; flex-shrink:0; }
+.trend-chart{ display:flex; align-items:flex-end; gap:10px; height:150px; padding-top:10px; }
+.trend-col{ flex:1; display:flex; flex-direction:column; align-items:center; }
+.trend-bars{ display:flex; align-items:flex-end; gap:3px; height:110px; }
+.trend-bar{ width:13px; border-radius:3px 3px 0 0; min-height:2px; }
+.trend-bar.income{ background:var(--income); }
+.trend-bar.expense{ background:var(--expense); }
+.trend-label{ font-size:10px; color:var(--ink-soft); margin-top:6px; }
+.legend{ display:flex; gap:16px; font-size:11px; color:var(--ink-soft); margin-bottom:4px; }
+.legend span{ display:inline-flex; align-items:center; gap:5px; }
+.legend .dot{ width:8px; height:8px; border-radius:50%; }
+.legend .dot.income{ background:var(--income); }
+.legend .dot.expense{ background:var(--expense); }
+.mini-settle{ display:flex; align-items:center; justify-content:space-between; padding:10px 14px; background:var(--paper); border-radius:8px; }
+.mini-settle .amt{ font-family:'Shippori Mincho',serif; font-weight:700; font-size:18px; color:var(--gold); }
+
+.ocr-thumb{ max-width:100%; max-height:220px; border-radius:8px; margin-top:10px; display:none; border:1px solid var(--line); }
+
+.ai-comment{
+  background:var(--paper); border-radius:8px; padding:14px 16px;
+  font-size:13px; line-height:1.7; color:var(--ink);
+  min-height:44px; display:flex; align-items:center;
+}
+.ai-comment.loading{ color:var(--ink-soft); }
 </style>
 </head>
 <body>
@@ -244,10 +275,46 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
 
 <main>
 
-  <!-- 入力 -->
-  <section class="view active" id="view-input">
+  <!-- ダッシュボード -->
+  <section class="view active" id="view-dashboard">
     <div class="card">
-      <h2>取引を追加</h2>
+      <h2>今月のサマリー</h2>
+      <div class="stat-row">
+        <div class="summary-box income"><div class="label">収入</div><div class="value" id="dashIncome">¥0</div></div>
+        <div class="summary-box expense"><div class="label">支出</div><div class="value" id="dashExpense">¥0</div></div>
+        <div class="summary-box"><div class="label">収支</div><div class="value" id="dashNet">¥0</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>AIからのひとこと</h2>
+      <div class="ai-comment" id="aiCommentBox">
+        <div class="empty" id="aiCommentEmpty">ボタンを押すと、今月の収支を見てひとことコメントします。</div>
+      </div>
+      <button class="ghost" id="btnAiComment" style="width:100%; margin-top:10px; padding:11px;">AIコメントを生成</button>
+      <div class="setup-note">設定タブでGemini APIキーを登録すると使えます。</div>
+    </div>
+    <div class="card">
+      <h2>精算</h2>
+      <div class="mini-settle">
+        <span id="dashSettleDir">精算なし</span>
+        <span class="amt" id="dashSettleAmount">¥0</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>カテゴリ別支出(今月)</h2>
+      <div id="dashCategoryBars"><div class="empty">データがありません</div></div>
+    </div>
+    <div class="card">
+      <h2>直近6か月の推移</h2>
+      <div class="legend"><span><span class="dot income"></span>収入</span><span><span class="dot expense"></span>支出</span></div>
+      <div class="trend-chart" id="dashTrend"></div>
+    </div>
+  </section>
+
+  <!-- 入力 -->
+  <section class="view" id="view-input">
+    <div class="card">
+      <h2 id="inputCardTitle">取引を追加</h2>
       <div class="type-toggle" id="typeToggle">
         <button type="button" data-type="支出" class="active">支出</button>
         <button type="button" data-type="収入">収入</button>
@@ -296,6 +363,7 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
       <input type="text" id="f-memo" placeholder="任意">
 
       <button class="primary" id="btnAdd">登録する</button>
+      <button class="ghost" id="btnCancelEdit" style="width:100%; margin-top:8px; padding:11px; display:none;">編集をキャンセル</button>
     </div>
   </section>
 
@@ -318,11 +386,19 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
         <div class="label" id="settleDir">この月の精算</div>
         <div class="amount" id="settleAmount">¥0</div>
       </div>
-      <div class="dir">今月分</div>
+      <div class="dir" id="settleStatus">今月分</div>
+    </div>
+    <div class="card">
+      <button class="primary" id="btnConfirmSettlement">この内容で精算を確定する</button>
+      <div class="setup-note" id="settleConfirmNote">まだこの月の精算は確定されていません。</div>
     </div>
     <div class="card">
       <h2>精算対象の内訳</h2>
       <ul class="tx-list" id="settleList"><li class="empty">読み込み中...</li></ul>
+    </div>
+    <div class="card">
+      <h2>精算履歴</h2>
+      <ul class="tx-list" id="settleHistoryList"><li class="empty">まだありません</li></ul>
     </div>
   </section>
 
@@ -332,6 +408,10 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
       <h2>接続設定</h2>
       <label for="s-gasUrl">GAS Web App URL (.../exec)</label>
       <input type="text" id="s-gasUrl" placeholder="https://script.google.com/macros/s/.../exec">
+      <label for="s-apiToken" style="margin-top:14px;">APIトークン(認証を設定している場合のみ)</label>
+      <input type="text" id="s-apiToken" placeholder="Apps ScriptのgenerateApiToken()で発行した値">
+      <label for="s-geminiKey" style="margin-top:14px;">Gemini APIキー(レシート読み取り用・任意)</label>
+      <input type="text" id="s-geminiKey" placeholder="AIza...">
       <button class="primary" id="btnSaveConfig">保存</button>
       <div class="setup-note">この設定はこの端末のブラウザにのみ保存され、コードには含まれません。</div>
     </div>
@@ -401,6 +481,24 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
   <!-- 取込 -->
   <section class="view" id="view-import">
     <div class="card">
+      <h2>レシートを読み取る</h2>
+      <label for="ocr-file">レシート写真</label>
+      <input type="file" id="ocr-file" accept="image/*" capture="environment">
+      <img id="ocr-thumb" class="ocr-thumb">
+      <div class="setup-note" id="ocr-status"></div>
+      <div id="ocr-result" style="display:none; margin-top:10px;">
+        <label for="ocr-date">日付</label>
+        <input type="date" id="ocr-date">
+        <label for="ocr-amount">金額(円)</label>
+        <input type="number" id="ocr-amount">
+        <label for="ocr-store">店名・内容</label>
+        <input type="text" id="ocr-store">
+        <button class="primary" id="btnOcrStage">未分類に追加</button>
+      </div>
+      <div class="setup-note">設定タブでGemini APIキーを登録すると使えます。読み取り結果は一旦「未分類」に入り、下の一覧でカテゴリ・支払者を確認してから登録されます。</div>
+    </div>
+
+    <div class="card">
       <h2>クレカ明細を取り込む</h2>
       <label for="i-cardSelect">カード</label>
       <select id="i-cardSelect"></select>
@@ -455,7 +553,8 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
 </main>
 
 <nav class="tabbar">
-  <button data-view="view-input" class="active"><span class="icon">✎</span>入力</button>
+  <button data-view="view-dashboard" class="active"><span class="icon">⌂</span>ホーム</button>
+  <button data-view="view-input"><span class="icon">✎</span>入力</button>
   <button data-view="view-list"><span class="icon">▤</span>一覧</button>
   <button data-view="view-import"><span class="icon">⇩</span>取込</button>
   <button data-view="view-settle"><span class="icon">⇄</span>精算</button>
@@ -467,16 +566,24 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
 <script>
 const state = {
   gasUrl: localStorage.getItem('tsukeai_gasUrl') || '',
+  apiToken: localStorage.getItem('tsukeai_apiToken') || '',
+  geminiKey: localStorage.getItem('tsukeai_geminiKey') || '',
   categories: [],
   transactions: [],
   settlement: null,
+  settlementRecord: null,
+  settlementHistory: [],
   cards: [],
   staged: [],
   recurring: [],
+  dashboard: null,
+  editingId: null,
   parsedCsv: null, // { headerRow, dataRows }
   yearMonth: new Date().toISOString().slice(0,7),
   currentType: '支出'
 };
+
+const GEMINI_MODEL = 'gemini-2.5-flash'; // Googleがモデル名を更新した場合はここを変更
 
 // ---------- ユーティリティ ----------
 function yen(n){ return '¥' + Math.round(Number(n)||0).toLocaleString('ja-JP'); }
@@ -496,7 +603,7 @@ async function callApi(action, payload){
   const res = await fetch(state.gasUrl, {
     method:'POST',
     headers: {'Content-Type':'text/plain;charset=utf-8'},
-    body: JSON.stringify({ action, payload })
+    body: JSON.stringify({ action, payload, token: state.apiToken })
   });
   const data = await res.json();
   if(!data.ok) throw new Error(data.error || 'API error');
@@ -506,6 +613,8 @@ async function callApi(action, payload){
 // ---------- 初期化 ----------
 document.getElementById('f-date').valueAsDate = new Date();
 document.getElementById('s-gasUrl').value = state.gasUrl;
+document.getElementById('s-apiToken').value = state.apiToken;
+document.getElementById('s-geminiKey').value = state.geminiKey;
 updateYmLabel();
 
 async function loadAll(){
@@ -515,6 +624,7 @@ async function loadAll(){
     state.categories = data.categories;
     state.transactions = data.transactions;
     state.settlement = data.settlement;
+    state.settlementRecord = data.settlementRecord || null;
     state.cards = data.cards || [];
     state.staged = data.staged || [];
     state.recurring = data.recurring || [];
@@ -527,6 +637,14 @@ async function loadAll(){
     renderStagedList();
     renderRecurringCategorySelect();
     renderRecurringList();
+
+    const historyData = await callApi('getSettlementHistory', {});
+    state.settlementHistory = historyData.history || [];
+    renderSettlementHistory();
+
+    const dashData = await callApi('getDashboard', { yearMonth: state.yearMonth, monthsBack: 6 });
+    state.dashboard = dashData.dashboard;
+    renderDashboard();
   }catch(e){
     console.error(e);
     toast('読み込みに失敗しました');
@@ -658,13 +776,56 @@ document.getElementById('btnAdd').addEventListener('click', async ()=>{
     memo: document.getElementById('f-memo').value
   };
   try{
-    await callApi('addTransaction', payload);
-    toast('登録しました');
-    document.getElementById('f-amount').value = '';
-    document.getElementById('f-memo').value = '';
+    if(state.editingId){
+      await callApi('updateTransaction', { id: state.editingId, ...payload });
+      toast('更新しました');
+      exitEditMode();
+    } else {
+      await callApi('addTransaction', payload);
+      toast('登録しました');
+      document.getElementById('f-amount').value = '';
+      document.getElementById('f-memo').value = '';
+    }
     if(payload.date.slice(0,7) === state.yearMonth) loadAll();
-  }catch(e){ toast('登録に失敗しました'); }
+  }catch(e){ toast(state.editingId ? '更新に失敗しました' : '登録に失敗しました'); }
 });
+
+function enterEditMode(t){
+  state.editingId = t.id;
+  document.getElementById('inputCardTitle').textContent = '取引を編集';
+  document.getElementById('btnAdd').textContent = '更新する';
+  document.getElementById('btnCancelEdit').style.display = 'block';
+
+  state.currentType = t.type;
+  document.querySelectorAll('#typeToggle button').forEach(b=>b.classList.toggle('active', b.dataset.type===t.type));
+  renderCategorySelect();
+  document.getElementById('f-category').value = t.category;
+  document.getElementById('f-date').value = t.date;
+  document.getElementById('f-amount').value = t.amount;
+  document.getElementById('f-payer').value = t.payer;
+  document.getElementById('f-splitType').value = t.splitType;
+  document.getElementById('f-splitValue').value = t.splitValue;
+  document.getElementById('f-splitValue2').value = t.splitValue2;
+  document.getElementById('f-paymentMethod').value = t.paymentMethod;
+  document.getElementById('f-memo').value = t.memo;
+  updateSplitUI();
+
+  document.querySelectorAll('nav.tabbar button').forEach(b=>b.classList.toggle('active', b.dataset.view==='view-input'));
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active', v.id==='view-input'));
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+
+function exitEditMode(){
+  state.editingId = null;
+  document.getElementById('inputCardTitle').textContent = '取引を追加';
+  document.getElementById('btnAdd').textContent = '登録する';
+  document.getElementById('btnCancelEdit').style.display = 'none';
+  document.getElementById('f-amount').value = '';
+  document.getElementById('f-memo').value = '';
+  document.getElementById('f-date').valueAsDate = new Date();
+}
+
+document.getElementById('btnCancelEdit').addEventListener('click', exitEditMode);
 
 // ---------- 一覧 ----------
 function renderTxList(){
@@ -680,7 +841,7 @@ function renderTxList(){
         </div>
         <div style="display:flex;align-items:center;">
           <span class="tx-amount ${t.type==='収入'?'income':'expense'}">${t.type==='収入'?'+':'-'}${yen(t.amount)}</span>
-          <button class="del" data-edit-id="${t.id}" title="金額を編集">✎</button>
+          <button class="del" data-edit-id="${t.id}" title="編集">✎</button>
           <button class="del" data-id="${t.id}">×</button>
         </div>
       </li>
@@ -700,16 +861,10 @@ function renderTxList(){
     });
   });
   list.querySelectorAll('button.del[data-edit-id]').forEach(btn=>{
-    btn.addEventListener('click', async ()=>{
+    btn.addEventListener('click', ()=>{
       const t = state.transactions.find(x=>x.id===btn.dataset.editId);
       if(!t) return;
-      const input = prompt(`「${t.category}」の金額を編集(円)`, t.amount);
-      if(input === null) return;
-      const newAmount = Number(input);
-      if(!newAmount || newAmount <= 0){ toast('正しい金額を入力してください'); return; }
-      await callApi('updateTransaction', { ...t, amount: newAmount });
-      toast('更新しました');
-      loadAll();
+      enterEditMode(t);
     });
   });
 }
@@ -719,6 +874,9 @@ function renderSettlement(){
   const s = state.settlement;
   const dirEl = document.getElementById('settleDir');
   const amtEl = document.getElementById('settleAmount');
+  const statusEl = document.getElementById('settleStatus');
+  const noteEl = document.getElementById('settleConfirmNote');
+  const btn = document.getElementById('btnConfirmSettlement');
   const listEl = document.getElementById('settleList');
   if(!s || s.amount === 0){
     dirEl.textContent = 'この月の精算';
@@ -727,6 +885,17 @@ function renderSettlement(){
     dirEl.textContent = s.direction;
     amtEl.textContent = yen(s.amount);
   }
+  statusEl.textContent = ymLabel(state.yearMonth) + '分';
+
+  const rec = state.settlementRecord;
+  if(rec){
+    noteEl.textContent = `${rec.confirmedAt} に確定済み(${rec.direction} ${yen(rec.amount)})`;
+    btn.textContent = 'この内容で精算を確定し直す';
+  } else {
+    noteEl.textContent = 'まだこの月の精算は確定されていません。';
+    btn.textContent = 'この内容で精算を確定する';
+  }
+
   if(!s || s.details.length === 0){
     listEl.innerHTML = '<li class="empty">精算対象の取引はありません</li>';
     return;
@@ -738,6 +907,32 @@ function renderSettlement(){
         <span class="tx-meta">${d.date} ・ 合計${yen(d.amount)}</span>
       </div>
       <span class="tx-amount">${d.direction} ${yen(d.value)}</span>
+    </li>
+  `).join('');
+}
+
+document.getElementById('btnConfirmSettlement').addEventListener('click', async ()=>{
+  if(!confirm(`${ymLabel(state.yearMonth)}分の精算を確定しますか？`)) return;
+  try{
+    await callApi('confirmSettlement', { yearMonth: state.yearMonth });
+    toast('精算を確定しました');
+    loadAll();
+  }catch(e){ toast('確定に失敗しました'); }
+});
+
+function renderSettlementHistory(){
+  const el = document.getElementById('settleHistoryList');
+  if(!state.settlementHistory || state.settlementHistory.length === 0){
+    el.innerHTML = '<li class="empty">まだありません</li>';
+    return;
+  }
+  el.innerHTML = state.settlementHistory.map(r=>`
+    <li class="tx-item">
+      <div class="tx-main">
+        <span class="tx-cat">${ymLabel(r.yearMonth)}</span>
+        <span class="tx-meta">${r.confirmedAt} に確定</span>
+      </div>
+      <span class="tx-amount">${r.direction} ${yen(r.amount)}</span>
     </li>
   `).join('');
 }
@@ -799,8 +994,14 @@ document.getElementById('btnSaveCategory').addEventListener('click', async ()=>{
 // ---------- 接続設定 ----------
 document.getElementById('btnSaveConfig').addEventListener('click', ()=>{
   const url = document.getElementById('s-gasUrl').value.trim();
+  const apiToken = document.getElementById('s-apiToken').value.trim();
+  const geminiKey = document.getElementById('s-geminiKey').value.trim();
   state.gasUrl = url;
+  state.apiToken = apiToken;
+  state.geminiKey = geminiKey;
   localStorage.setItem('tsukeai_gasUrl', url);
+  localStorage.setItem('tsukeai_apiToken', apiToken);
+  localStorage.setItem('tsukeai_geminiKey', geminiKey);
   toast('保存しました');
   loadAll();
 });
@@ -1078,6 +1279,163 @@ document.getElementById('btnEnsureRecurring').addEventListener('click', async ()
   const res = await callApi('ensureRecurringForMonth', { yearMonth: state.yearMonth });
   toast(`${res.result.generated}件を計上しました`);
   loadAll();
+});
+
+// ---------- ダッシュボード ----------
+function renderDashboard(){
+  const d = state.dashboard;
+  if(!d) return;
+  document.getElementById('dashIncome').textContent = yen(d.income);
+  document.getElementById('dashExpense').textContent = yen(d.expense);
+  document.getElementById('dashNet').textContent = yen(d.net);
+
+  const s = d.settlement;
+  document.getElementById('dashSettleDir').textContent = (!s || s.amount===0) ? '精算なし' : s.direction;
+  document.getElementById('dashSettleAmount').textContent = (!s || s.amount===0) ? '¥0' : yen(s.amount);
+
+  const catEl = document.getElementById('dashCategoryBars');
+  if(!d.categoryBreakdown || d.categoryBreakdown.length===0){
+    catEl.innerHTML = '<div class="empty">データがありません</div>';
+  } else {
+    const max = Math.max(...d.categoryBreakdown.map(c=>c.amount));
+    catEl.innerHTML = d.categoryBreakdown.map(c=>`
+      <div class="bar-row">
+        <span class="bar-label">${c.category}</span>
+        <div class="bar-track"><div class="bar-fill" style="width:${Math.max(4, Math.round(c.amount/max*100))}%"></div></div>
+        <span class="bar-amount">${yen(c.amount)}</span>
+      </div>
+    `).join('');
+  }
+
+  const trendEl = document.getElementById('dashTrend');
+  if(!d.trend || d.trend.length===0){
+    trendEl.innerHTML = '<div class="empty">データがありません</div>';
+  } else {
+    const maxV = Math.max(1, ...d.trend.map(t=>Math.max(t.income, t.expense)));
+    trendEl.innerHTML = d.trend.map(t=>{
+      const [,mm] = t.yearMonth.split('-');
+      const incH = Math.max(2, Math.round(t.income/maxV*100));
+      const expH = Math.max(2, Math.round(t.expense/maxV*100));
+      return `
+        <div class="trend-col">
+          <div class="trend-bars">
+            <div class="trend-bar income" style="height:${incH}%" title="収入 ${yen(t.income)}"></div>
+            <div class="trend-bar expense" style="height:${expH}%" title="支出 ${yen(t.expense)}"></div>
+          </div>
+          <div class="trend-label">${Number(mm)}月</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // 月を切り替えたら前月分のコメントは消し、再生成を促す
+  document.getElementById('aiCommentBox').innerHTML = '<div class="empty">ボタンを押すと、今月の収支を見てひとことコメントします。</div>';
+}
+
+// ---------- AIコメント(Gemini API・テキスト生成) ----------
+document.getElementById('btnAiComment').addEventListener('click', async ()=>{
+  if(!state.geminiKey){ toast('設定タブでGemini APIキーを登録してください'); return; }
+  const d = state.dashboard;
+  if(!d){ toast('データがまだ読み込まれていません'); return; }
+  const box = document.getElementById('aiCommentBox');
+  box.classList.add('loading');
+  box.innerHTML = '<div>考え中...</div>';
+
+  const catText = (d.categoryBreakdown||[]).slice(0,5).map(c=>`${c.category} ${c.amount}円`).join('、') || 'なし';
+  const settleText = (!d.settlement || d.settlement.amount===0) ? 'なし' : `${d.settlement.direction} ${d.settlement.amount}円`;
+  const prevTrend = (d.trend||[]).slice(0,-1);
+  const prevAvgExpense = prevTrend.length ? Math.round(prevTrend.reduce((s,t)=>s+t.expense,0)/prevTrend.length) : null;
+
+  const prompt = `あなたは夫婦で使う家計簿アプリの相棒です。以下の${ymLabel(d.yearMonth)}の収支データを見て、ユーザーに親しみやすい日本語で一言コメントしてください。
+条件: 2〜3文、120文字程度まで。数字を羅列するのではなく、気づきや労いを中心に。説明文やJSON、記号での装飾は不要で、コメント本文だけを出力してください。
+
+収入: ${d.income}円
+支出: ${d.expense}円
+収支: ${d.net}円
+カテゴリ別支出(上位): ${catText}
+今月の精算: ${settleText}
+${prevAvgExpense !== null ? `直近数ヶ月の平均支出: 約${prevAvgExpense}円` : ''}`;
+
+  try{
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${state.geminiKey}`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+    });
+    const data = await res.json();
+    const text = data.candidates[0].content.parts[0].text.trim();
+    box.classList.remove('loading');
+    box.innerHTML = `<div>${text}</div>`;
+  }catch(err){
+    console.error(err);
+    box.classList.remove('loading');
+    box.innerHTML = '<div class="empty">コメントの生成に失敗しました。</div>';
+  }
+});
+
+// ---------- レシート読み取り(Gemini Vision API) ----------
+document.getElementById('ocr-file').addEventListener('change', async (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  if(!state.geminiKey){ toast('設定タブでGemini APIキーを登録してください'); return; }
+
+  const thumb = document.getElementById('ocr-thumb');
+  const status = document.getElementById('ocr-status');
+  const result = document.getElementById('ocr-result');
+  result.style.display = 'none';
+
+  const base64 = await new Promise((resolve, reject)=>{
+    const reader = new FileReader();
+    reader.onload = ()=> resolve(reader.result.split(',')[1]);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+  thumb.src = 'data:' + file.type + ';base64,' + base64;
+  thumb.style.display = 'block';
+  status.textContent = '解析中...';
+
+  try{
+    const prompt = 'このレシート画像から、日付(YYYY-MM-DD形式。西暦が読み取れない場合は今年として補完)、合計金額(数字のみ)、店名を抽出してください。次のJSON形式のみを出力し、説明文やコードブロック記号は一切付けないでください。{"date":"YYYY-MM-DD","amount":1234,"store":"店名"}';
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${state.geminiKey}`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        contents: [{ parts: [ { inline_data: { mime_type: file.type, data: base64 } }, { text: prompt } ] }]
+      })
+    });
+    const data = await res.json();
+    let text = data.candidates[0].content.parts[0].text;
+    text = text.replace(/```json|```/g, '').trim();
+    const parsed = JSON.parse(text);
+    document.getElementById('ocr-date').value = parsed.date || new Date().toISOString().slice(0,10);
+    document.getElementById('ocr-amount').value = parsed.amount || '';
+    document.getElementById('ocr-store').value = parsed.store || '';
+    status.textContent = '内容を確認して「未分類に追加」を押してください。';
+    result.style.display = 'block';
+  }catch(err){
+    console.error(err);
+    status.textContent = '解析に失敗しました。内容を手入力してください。';
+    document.getElementById('ocr-date').value = new Date().toISOString().slice(0,10);
+    document.getElementById('ocr-amount').value = '';
+    document.getElementById('ocr-store').value = '';
+    result.style.display = 'block';
+  }
+});
+
+document.getElementById('btnOcrStage').addEventListener('click', async ()=>{
+  const date = document.getElementById('ocr-date').value;
+  const amount = Number(document.getElementById('ocr-amount').value);
+  const store = document.getElementById('ocr-store').value.trim();
+  if(!date || !amount){ toast('日付と金額を確認してください'); return; }
+  try{
+    const res = await callApi('importCsvRows', { cardName: 'レシート', rows: [{ date, amount, description: store }] });
+    toast(res.result.added ? '未分類に追加しました' : '同じ内容が既にあるためスキップしました');
+    document.getElementById('ocr-file').value = '';
+    document.getElementById('ocr-thumb').style.display = 'none';
+    document.getElementById('ocr-result').style.display = 'none';
+    document.getElementById('ocr-status').textContent = '';
+    loadAll();
+  }catch(err){ toast('追加に失敗しました'); }
 });
 
 // ---------- 起動 ----------
