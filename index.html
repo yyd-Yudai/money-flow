@@ -301,6 +301,14 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
       </div>
     </div>
     <div class="card">
+      <h2>サブスク</h2>
+      <div class="mini-settle">
+        <span>月換算の合計</span>
+        <span class="amt" id="dashSubTotal">¥0</span>
+      </div>
+      <div class="setup-note" id="dashSubNext"></div>
+    </div>
+    <div class="card">
       <h2>カテゴリ別支出(今月)</h2>
       <div id="dashCategoryBars"><div class="empty">データがありません</div></div>
     </div>
@@ -476,6 +484,64 @@ nav.tabbar button.active{ color:var(--gold); font-weight:700; }
       <button class="ghost" id="btnEnsureRecurring" style="width:100%; margin-top:8px; padding:11px;">表示中の月について今すぐ計上する</button>
       <div class="setup-note">有効な定期支出は、アプリを開いた月について自動的に一覧へ計上されます。金額が変わった月はその取引を編集・削除して個別に調整できます。</div>
     </div>
+
+    <div class="card">
+      <h2>サブスク管理</h2>
+      <div class="bar-row" style="margin-bottom:14px;">
+        <span class="bar-label" style="width:auto; flex:1;">月換算の合計</span>
+        <span class="bar-amount" style="width:auto; font-size:16px; font-family:'Shippori Mincho',serif; font-weight:700;" id="subMonthlyTotal">¥0</span>
+      </div>
+      <div id="subscriptionList"></div>
+      <label for="sub-name" style="margin-top:16px;">サービス名</label>
+      <input type="text" id="sub-name" placeholder="例: Netflix">
+      <label for="sub-category">カテゴリ</label>
+      <select id="sub-category"></select>
+      <label for="sub-amount">金額(選択した通貨での金額)</label>
+      <input type="number" id="sub-amount" placeholder="0" step="0.01">
+      <div class="split-row">
+        <div>
+          <label for="sub-currency">通貨</label>
+          <select id="sub-currency">
+            <option value="JPY">円(JPY)</option>
+            <option value="USD">ドル(USD)</option>
+          </select>
+        </div>
+        <div id="sub-rateWrap" style="display:none;">
+          <label for="sub-manualRate">為替レート(任意・円/ドル)</label>
+          <input type="number" id="sub-manualRate" placeholder="空欄なら自動取得" step="0.01">
+        </div>
+      </div>
+      <label for="sub-cycle">請求サイクル</label>
+      <select id="sub-cycle">
+        <option value="monthly">毎月</option>
+        <option value="yearly">毎年</option>
+      </select>
+      <label for="sub-nextDate">次回請求日</label>
+      <input type="date" id="sub-nextDate">
+      <label for="sub-payer">支払者</label>
+      <select id="sub-payer"><option value="自分">自分</option><option value="妻">妻</option></select>
+      <label for="sub-splitType">按分方式</label>
+      <select id="sub-splitType">
+        <option value="none">個人負担(自分100%)</option>
+        <option value="ratio">割合で按分</option>
+        <option value="fixedPartner">相手の負担額を固定</option>
+        <option value="deductThenRatio">定額を差し引いてから按分</option>
+      </select>
+      <div class="split-row">
+        <div><label>按分値1</label><input type="number" id="sub-splitValue" placeholder="0"></div>
+        <div><label>按分値2</label><input type="number" id="sub-splitValue2" placeholder="0"></div>
+      </div>
+      <label for="sub-paymentMethod">支払方法</label>
+      <input type="text" id="sub-paymentMethod" placeholder="○○カード など">
+      <label for="sub-memo">メモ</label>
+      <input type="text" id="sub-memo" placeholder="任意">
+      <label style="display:flex; align-items:center; gap:6px;">
+        <input type="checkbox" id="sub-active" checked style="width:auto;">
+        <span style="font-size:12px; color:var(--ink-soft);">利用中(この契約を自動請求する)</span>
+      </label>
+      <button class="primary" id="btnSaveSubscription">保存</button>
+      <div class="setup-note">次回請求日を過ぎると自動的に取引として計上され、請求日が1サイクル分先に進みます。解約したら「利用中」のチェックを外してください(削除すると管理表から消えますが、過去の取引は残ります)。</div>
+    </div>
   </section>
 
   <!-- 取込 -->
@@ -576,6 +642,8 @@ const state = {
   cards: [],
   staged: [],
   recurring: [],
+  subscriptions: [],
+  usdJpyRate: null,
   dashboard: null,
   editingId: null,
   parsedCsv: null, // { headerRow, dataRows }
@@ -628,6 +696,13 @@ async function loadAll(){
     state.cards = data.cards || [];
     state.staged = data.staged || [];
     state.recurring = data.recurring || [];
+    state.subscriptions = data.subscriptions || [];
+    if(state.subscriptions.some(s=>s.currency==='USD')){
+      try{
+        const rateData = await callApi('getUsdJpyRate', {});
+        state.usdJpyRate = rateData.rate;
+      }catch(e){ state.usdJpyRate = null; }
+    }
     renderCategorySelect();
     renderCategorySettings();
     renderTxList();
@@ -637,6 +712,8 @@ async function loadAll(){
     renderStagedList();
     renderRecurringCategorySelect();
     renderRecurringList();
+    renderSubscriptionCategorySelect();
+    renderSubscriptionList();
 
     const historyData = await callApi('getSettlementHistory', {});
     state.settlementHistory = historyData.history || [];
@@ -1281,6 +1358,128 @@ document.getElementById('btnEnsureRecurring').addEventListener('click', async ()
   loadAll();
 });
 
+// ---------- サブスク管理 ----------
+function renderSubscriptionCategorySelect(){
+  const sel = document.getElementById('sub-category');
+  const list = state.categories.filter(c=>c.type==='支出');
+  sel.innerHTML = list.map(c=>`<option value="${c.name}">${c.name}</option>`).join('');
+}
+
+function subMonthlyEquivalent(s){
+  let amount = Number(s.amount);
+  if(s.currency === 'USD'){
+    const rate = Number(s.manualRate) > 0 ? Number(s.manualRate) : (state.usdJpyRate || 150);
+    amount = amount * rate;
+  }
+  return s.cycle === 'yearly' ? amount / 12 : amount;
+}
+
+function subDisplayAmount(s){
+  const symbol = s.currency === 'USD' ? '$' : '¥';
+  const raw = s.currency === 'USD' ? Number(s.amount).toFixed(2) : Math.round(s.amount).toLocaleString('ja-JP');
+  return symbol + raw;
+}
+
+document.getElementById('sub-currency').addEventListener('change', (e)=>{
+  document.getElementById('sub-rateWrap').style.display = e.target.value === 'USD' ? 'block' : 'none';
+});
+
+function daysUntil(dateStr){
+  const today = new Date(); today.setHours(0,0,0,0);
+  const target = new Date(dateStr + 'T00:00:00');
+  return Math.round((target - today) / 86400000);
+}
+
+function renderSubscriptionList(){
+  const active = state.subscriptions.filter(s=>!(s.active===false||s.active==='FALSE'));
+  const totalMonthly = active.reduce((sum,s)=>sum + subMonthlyEquivalent(s), 0);
+  document.getElementById('subMonthlyTotal').textContent = yen(totalMonthly);
+
+  const el = document.getElementById('subscriptionList');
+  if(state.subscriptions.length === 0){ el.innerHTML = '<div class="empty">まだ登録されていません</div>'; return; }
+
+  el.innerHTML = state.subscriptions.map(s=>{
+    const cancelled = (s.active===false||s.active==='FALSE');
+    const d = daysUntil(s.nextBillingDate);
+    const soon = !cancelled && d <= 7;
+    return `
+    <div class="cat-row">
+      <span class="cname">${s.name}(${s.cycle==='yearly'?'年':'月'}${subDisplayAmount(s)}${s.currency==='USD'?' ≒'+yen(s.cycle==='yearly'?subMonthlyEquivalent(s)*12:subMonthlyEquivalent(s)):''})</span>
+      <span class="cat-tag" style="${soon?'background:var(--gold-soft); color:#fff;':''}">${cancelled?'解約済み':'次回 '+s.nextBillingDate+(d>=0?`(あと${d}日)`:'')}</span>
+      <button class="ghost" data-editsub="${s.id}">編集</button>
+      <button class="ghost" data-delsub="${s.id}">削除</button>
+    </div>
+  `;
+  }).join('');
+
+  el.querySelectorAll('[data-editsub]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const s = state.subscriptions.find(x=>x.id===btn.dataset.editsub);
+      document.getElementById('sub-name').value = s.name;
+      document.getElementById('sub-name').dataset.id = s.id;
+      document.getElementById('sub-category').value = s.category;
+      document.getElementById('sub-amount').value = s.amount;
+      document.getElementById('sub-currency').value = s.currency || 'JPY';
+      document.getElementById('sub-manualRate').value = s.manualRate || '';
+      document.getElementById('sub-rateWrap').style.display = (s.currency==='USD') ? 'block' : 'none';
+      document.getElementById('sub-cycle').value = s.cycle;
+      document.getElementById('sub-nextDate').value = s.nextBillingDate;
+      document.getElementById('sub-payer').value = s.payer;
+      document.getElementById('sub-splitType').value = s.splitType;
+      document.getElementById('sub-splitValue').value = s.splitValue;
+      document.getElementById('sub-splitValue2').value = s.splitValue2;
+      document.getElementById('sub-paymentMethod').value = s.paymentMethod;
+      document.getElementById('sub-memo').value = s.memo;
+      document.getElementById('sub-active').checked = !(s.active===false||s.active==='FALSE');
+      window.scrollTo({top: document.body.scrollHeight, behavior:'smooth'});
+    });
+  });
+  el.querySelectorAll('[data-delsub]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      if(!confirm('この契約を管理表から削除しますか？(過去に計上済みの取引は残ります)')) return;
+      await callApi('deleteSubscription', { id: btn.dataset.delsub });
+      toast('削除しました');
+      loadAll();
+    });
+  });
+}
+
+document.getElementById('btnSaveSubscription').addEventListener('click', async ()=>{
+  const nameInput = document.getElementById('sub-name');
+  const name = nameInput.value.trim();
+  const amount = Number(document.getElementById('sub-amount').value);
+  const nextDate = document.getElementById('sub-nextDate').value;
+  if(!name || !amount || !nextDate){ toast('サービス名・金額・次回請求日を入力してください'); return; }
+  const payload = {
+    id: nameInput.dataset.id || null,
+    name: name,
+    category: document.getElementById('sub-category').value,
+    amount: amount,
+    currency: document.getElementById('sub-currency').value,
+    manualRate: Number(document.getElementById('sub-manualRate').value) || 0,
+    cycle: document.getElementById('sub-cycle').value,
+    nextBillingDate: nextDate,
+    paymentMethod: document.getElementById('sub-paymentMethod').value,
+    payer: document.getElementById('sub-payer').value,
+    splitType: document.getElementById('sub-splitType').value,
+    splitValue: Number(document.getElementById('sub-splitValue').value) || 0,
+    splitValue2: Number(document.getElementById('sub-splitValue2').value) || 0,
+    active: document.getElementById('sub-active').checked,
+    memo: document.getElementById('sub-memo').value
+  };
+  await callApi('saveSubscription', payload);
+  toast('保存しました');
+  nameInput.value = ''; nameInput.dataset.id = '';
+  document.getElementById('sub-amount').value = '';
+  document.getElementById('sub-currency').value = 'JPY';
+  document.getElementById('sub-manualRate').value = '';
+  document.getElementById('sub-rateWrap').style.display = 'none';
+  document.getElementById('sub-splitValue').value = '';
+  document.getElementById('sub-splitValue2').value = '';
+  document.getElementById('sub-memo').value = '';
+  loadAll();
+});
+
 // ---------- ダッシュボード ----------
 function renderDashboard(){
   const d = state.dashboard;
@@ -1292,6 +1491,12 @@ function renderDashboard(){
   const s = d.settlement;
   document.getElementById('dashSettleDir').textContent = (!s || s.amount===0) ? '精算なし' : s.direction;
   document.getElementById('dashSettleAmount').textContent = (!s || s.amount===0) ? '¥0' : yen(s.amount);
+
+  const activeSubs = (state.subscriptions||[]).filter(x=>!(x.active===false||x.active==='FALSE'));
+  const subTotal = activeSubs.reduce((sum,x)=>sum + subMonthlyEquivalent(x), 0);
+  document.getElementById('dashSubTotal').textContent = yen(subTotal);
+  const upcoming = activeSubs.slice().sort((a,b)=> a.nextBillingDate < b.nextBillingDate ? -1 : 1)[0];
+  document.getElementById('dashSubNext').textContent = upcoming ? `次は「${upcoming.name}」${upcoming.nextBillingDate}` : '登録されているサブスクはありません';
 
   const catEl = document.getElementById('dashCategoryBars');
   if(!d.categoryBreakdown || d.categoryBreakdown.length===0){
